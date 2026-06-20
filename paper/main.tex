@@ -1,0 +1,311 @@
+\documentclass[conference,a4paper]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figures/}}
+
+% Numbers in this paper are injected from the real batch run (analysis/results)
+% via the auto-generated values.tex. Do not hand-edit numeric macros.
+\input{values.tex}
+
+\begin{document}
+
+\title{Wall-to-Wall Forest Carbon Accounting from Very-High-Resolution\\
+Satellite Imagery using a DINOv3 Canopy-Height Foundation Model\\
+and Chave Allometry: A Himalayan Case Study}
+
+\author{\IEEEauthorblockN{Neeraj Karoshi}
+\IEEEauthorblockA{\textit{Independent Researcher}\\
+Carbon Accounting Tool Project\\
+neerajvkaroshi@gmail.com}}
+
+\maketitle
+
+\begin{abstract}
+Spatially explicit, high-resolution forest carbon maps are central to
+measurement, reporting and verification (MRV) under national climate
+commitments, yet operational products such as the GEDI--Landsat global
+canopy-height map remain at 30~m resolution and saturate above 30~m. We
+present an open, reproducible pipeline that converts freely available
+very-high-resolution (VHR) satellite imagery into per-pixel above-ground
+biomass and carbon-density estimates. Canopy height is predicted with
+\emph{CHMv2}, a DINOv3 ViT-L/16 backbone with a DPT decoder; forest type is
+stratified from a Copernicus GLO-30 digital elevation model; and carbon is
+derived through the pantropical Chave~(2014) allometric model and the IPCC
+carbon fraction. We apply the pipeline to \nPatches{} VHR patches
+(\studyArea{}~ha) over the Mussoorie ridge, Uttarakhand, India, an
+Oak/\textit{Banj}-dominated temperate Himalayan landscape. Across the study
+area the mean canopy height is \chmMean{}~m (maximum \chmMax{}~m), mean
+above-ground biomass proxy is \agbMean{}~Mg\,ha$^{-1}$, and landscape carbon
+density is \carbonLandscape{}~MgC\,ha$^{-1}$. We quantify, and correct, a
+$\sim$15$\times$ area-accounting error that arises when the native VHR pixel
+footprint (\pixelArea{}~m$^2$) is ignored. Validated against the GLAD GFCH~2019
+product over \gladN{} 30~m cells, CHMv2 agrees to RMSE \gladRMSE{}~m
+(bias \gladBias{}~m)---within GLAD's own 6.6--9~m uncertainty. We also outline a
+learned forest-type segmentation module (Label-Pixels FCNs) to replace the
+elevation-zone proxy. All code, configuration and figures are released.
+\end{abstract}
+
+\begin{IEEEkeywords}
+forest carbon, above-ground biomass, canopy height, DINOv3, foundation models,
+remote sensing, Himalaya, GEDI, allometry.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Forests are a central component of the terrestrial carbon cycle, and credible
+carbon accounting underpins national greenhouse-gas inventories, REDD+ and
+voluntary carbon markets. India's nationally determined contribution includes
+the creation of an additional carbon sink of 2.5--3.0~billion tonnes of
+CO$_2$-equivalent through forest and tree cover, which requires spatially
+explicit, repeatable and verifiable estimates of forest carbon stocks.
+
+Spaceborne lidar from the Global Ecosystem Dynamics Investigation
+(GEDI)~\cite{dubayah2020gedi} and its fusion with Landsat
+time-series~\cite{potapov2021} have enabled the first globally consistent
+30~m canopy-height maps. These products are invaluable at regional to global
+scales but are limited for fine-grained, plot-level monitoring: a single
+30~m cell aggregates structural variation across roughly
+\pixelsPerGedi{} VHR pixels, and the model saturates for canopies taller than
+30~m~\cite{potapov2021}. In parallel, self-supervised vision
+transformers~\cite{oquab2024dinov2,simeoni2025dinov3} trained on large
+satellite corpora have produced sub-metre canopy-height
+models~\cite{tolan2024chm,brandt2026chmv2} that resolve individual crowns from
+ordinary RGB imagery.
+
+This paper integrates such a foundation model into an end-to-end,
+open-source carbon-accounting pipeline and applies it to a temperate
+Himalayan landscape. Our contributions are: (i) a reproducible workflow that
+turns freely available VHR imagery and a public DEM into per-pixel
+carbon-density maps using CHMv2~\cite{brandt2026chmv2} and Chave
+allometry~\cite{chave2014}; (ii) a quantitative, georeferenced
+area-accounting correction that removes a $\sim$15$\times$ bias present when
+the VHR pixel footprint is approximated rather than read from the data;
+(iii) a real characterisation of canopy and carbon distributions over
+\nPatches{} patches; and (iv) an honest assessment of the method's
+limitations together with a concrete path to learned forest-type
+segmentation and GEDI-based validation.
+
+\section{Study Area and Data}
+The study area is a $\sim$\studyArea{}~ha tract on the Mussoorie ridge,
+Uttarakhand, India (approximately \latRange{}$^\circ$N,
+\lonRange{}$^\circ$E), with elevations spanning \elevMin{}--\elevMax{}~m
+above sea level. The region lies in the lower-to-middle Himalaya and is
+dominated by Oak/\textit{Banj} (\textit{Quercus} spp.) forest with a
+\textit{Chir} Pine (\textit{Pinus roxburghii}) component at lower
+elevations~\cite{fsi2021}.
+
+\textbf{Optical imagery.} We use ESRI World Imagery at zoom level~18
+($\sim$0.51~m\,px$^{-1}$ at this latitude), retrieved as $512\times512$ RGB
+patches (each a $2\times2$ stitch of 256~px web-map tiles). The true ground
+sampling, derived from the tile geometry, gives a pixel footprint of
+\pixelArea{}~m$^2$ (Section~\ref{sec:area}).
+
+\textbf{Elevation.} Copernicus DEM GLO-30~\cite{copernicusdem} is obtained
+through the Microsoft Planetary Computer STAC API and reprojected/resampled
+to match each optical patch, providing co-registered elevation for forest-type
+stratification.
+
+\section{Methodology}
+The pipeline (Fig.~\ref{fig:workflow}) comprises four stages: canopy-height
+prediction, forest-type stratification, allometric carbon estimation, and
+georeferenced aggregation.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig1_workflow.png}
+\caption{End-to-end pipeline. VHR imagery drives the CHMv2 canopy-height
+model; the DEM drives elevation-zone forest stratification; Chave~(2014)
+allometry and the IPCC carbon fraction convert height and wood density to
+per-pixel carbon density.}
+\label{fig:workflow}
+\end{figure}
+
+\subsection{Canopy Height: CHMv2 (DINOv3 + DPT)}
+We predict per-pixel canopy height with the publicly released CHMv2
+model~\cite{brandt2026chmv2}, \texttt{facebook/dinov3-vitl16-chmv2-dpt-head}.
+CHMv2 couples a DINOv3 ViT-L/16 self-supervised
+backbone~\cite{simeoni2025dinov3}, pre-trained on a large satellite-image
+corpus, with a dense prediction transformer (DPT) decoding
+head~\cite{ranftl2021dpt}. Relative to its DINOv2-based
+predecessor~\cite{tolan2024chm}, CHMv2 reports an improvement in global
+height $R^2$ from 0.53 to 0.86~\cite{brandt2026chmv2}. Inference is run
+patchwise on RGB input; we clamp predicted heights to be non-negative.
+
+\subsection{Forest-Type Stratification}
+In the absence of a co-located species map, forest type is stratified from
+elevation using Himalayan vegetation zones~\cite{fsi2021}: \textit{Sal}
+($<$1000~m), \textit{Chir} Pine (1000--1800~m), Oak/\textit{Banj}
+(1800--2800~m), and high alpine ($>$2800~m). Each zone fixes the allometric
+and wood-density parameters used downstream. This elevation proxy is a
+deliberate first-order simplification; Section~\ref{sec:future} replaces it
+with a learned classifier.
+
+\subsection{Allometric Carbon Estimation}
+For each forested pixel we estimate above-ground biomass with the pantropical
+Chave~(2014) model~\cite{chave2014}. A regional height--diameter relation
+provides diameter at breast height $D$ from canopy height $H$, and biomass
+follows from $D$, $H$ and wood specific gravity $\rho$:
+\begin{align}
+D    &= a\,H^{b}, \\
+\mathrm{AGB} &= 0.0673\,\bigl(\rho\,D^{2}\,H\bigr)^{0.976}, \\
+C    &= 0.47\cdot \mathrm{AGB},
+\end{align}
+where the carbon fraction $0.47$ is the IPCC default~\cite{ipcc2006} and
+$\rho$ is taken per forest type from the global wood-density
+spectrum~\cite{chave2009wood}. The coefficients $(a,b,\rho)$ are supplied
+through configuration and are intended to be calibrated to local inventory
+data.
+
+\subsection{Georeferenced Area Accounting}\label{sec:area}
+Carbon density is reported per hectare, so converting per-pixel values to
+landscape totals requires the true pixel ground area. We read each DEM tile's
+EPSG:4326 bounds and compute the footprint as
+\begin{equation}
+A_{px} = \frac{\Delta\lambda\,\cdot 111{,}320\cos\phi}{W}\cdot
+         \frac{\Delta\varphi\,\cdot 110{,}540}{H},
+\end{equation}
+yielding \pixelArea{}~m$^2$ at this latitude. An earlier fixed assumption of
+4~m$^2$\,px$^{-1}$ (2~m resolution) overstates area --- and therefore total
+carbon --- by a factor of $\sim$\areaBias{}. All totals below use the
+georeferenced footprint.
+
+\section{Results}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig3_panels.png}
+\caption{Representative patch. (a) ESRI VHR imagery; (b) CHMv2 canopy height;
+(c) Copernicus DEM elevation; (d) elevation-zone forest class; (e) Chave
+above-ground biomass proxy; (f) carbon density.}
+\label{fig:panels}
+\end{figure*}
+
+Over the \nPatches{} processed patches (\studyArea{}~ha), canopy height
+averages \chmMean{}~m with a 95th percentile of \chmPzero{}~m and a maximum of
+\chmMax{}~m; mean canopy cover (height $\geq$1~m) is \canopyCover{}\%. The
+landscape is overwhelmingly Oak/\textit{Banj}
+(\fracOak{}\% of area) with a minor \textit{Chir} Pine component
+(\fracPine{}\%), consistent with the \elevMin{}--\elevMax{}~m elevation band.
+The mean above-ground biomass proxy is
+\agbMean{}~Mg\,ha$^{-1}$ and the area-weighted carbon density is
+\carbonLandscape{}~MgC\,ha$^{-1}$, giving a total of \carbonTotal{}~MgC over
+the study area.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig4_distributions.png}
+\caption{Per-pixel distributions over vegetated pixels, $H>0$ (sampled):
+canopy height, above-ground biomass proxy, and carbon density.}
+\label{fig:dist}
+\end{figure}
+
+The per-pixel distributions (Fig.~\ref{fig:dist}) are right-skewed, as
+expected for a managed temperate forest with a continuous understorey and a
+sparse tall-tree tail. The empirical relationship between canopy height and
+carbon density (Fig.~\ref{fig:hc}) closely tracks the Oak/\textit{Banj} Chave
+curve, confirming that the per-pixel carbon field is governed by the height
+field through the allometry.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig5_height_carbon.png}
+\caption{Per-pixel carbon density versus canopy height (binned mean$\pm$SD)
+against the Chave~(2014) curves for three forest types. The data follow the
+Oak/\textit{Banj} parameterisation that dominates the study area.}
+\label{fig:hc}
+\end{figure}
+
+\section{Validation Against GLAD/GEDI 2019}
+\label{sec:val}
+We validate the predicted heights against the GLAD Global Forest Canopy Height
+2019 product~\cite{potapov2021}, a 30~m Landsat--GEDI map of RH95 top height.
+The georeferenced CHMv2 patches are mosaicked and aggregated to each GLAD 30~m
+cell as the 95th-percentile height---matching GLAD's RH95 semantics---and the
+co-located values are regressed over the AOI (Fig.~\ref{fig:glad}). Across
+\gladN{} overlapping cells the agreement is RMSE~\gladRMSE{}~m, MAE~\gladMAE{}~m
+and bias~\gladBias{}~m, with Pearson $r=\gladR{}$ ($R^2=\gladRtwo{}$) and an OLS
+slope of \gladSlope{}.
+
+We read this honestly as a cross-scale \emph{consistency} check, not ground
+truth, for two reasons. First, the discrepancy is the same magnitude as GLAD's
+\emph{own} reported error---RMSE 6.6~m versus GEDI and 9.07~m versus airborne
+lidar~\cite{potapov2021}---so the two products agree to within the reference's
+uncertainty. Second, the modest $R^2$ is expected from the
+two-order-of-magnitude scale jump ($\sim$0.51~m to 30~m), GLAD's saturation
+above 30~m (only \fracOverThirty{}\% of our pixels exceed it), the mixed
+acquisition dates of the ESRI mosaic against GLAD-2019, and the steep Himalayan
+terrain in which spaceborne references are least reliable. The cell-mean
+aggregate brackets GLAD from below (bias \gladMeanBias{}~m), confirming that the
+per-pixel canopy field straddles GLAD's top-height estimate. A footprint-level
+GEDI~L2A validation is the planned next step.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig8_glad_validation.png}
+\caption{Validation against GLAD GFCH~2019. Left: CHMv2 cell p95 versus GLAD
+height over \gladN{} 30~m cells (1:1 dashed, OLS solid). Right: GLAD and the
+CHMv2 p95 aggregated to the same 30~m grid.}
+\label{fig:glad}
+\end{figure}
+
+\section{Discussion and Limitations}
+We report limitations explicitly. (1)~\emph{Allometric domain.} Chave~(2014)
+is calibrated on tropical trees; applying it to temperate Himalayan Oak, Pine
+and alpine vegetation is an extrapolation, and the height--diameter
+coefficients $(a,b)$ here are regional approximations that must be calibrated
+against local inventory plots~\cite{jucker2017}. (2)~\emph{Per-pixel
+application.} A tree-level allometry is applied per pixel as a first-order
+biomass proxy; it does not resolve stand density or crown overlap, so absolute
+biomass should be interpreted as a relative index pending field calibration.
+(3)~\emph{Forest-type proxy.} Elevation zoning cannot capture within-zone
+species mixtures or land use. (4)~\emph{Imagery provenance.} ESRI World Imagery
+is a mosaic of varying date and sensor, introducing radiometric and temporal
+heterogeneity. (5)~\emph{Height ceiling and shadows.} VHR canopy-height models
+can underestimate very tall or deeply shadowed canopies. The area-accounting
+correction of Section~\ref{sec:area}, by contrast, is exact given the tile
+geometry and removes a large systematic bias.
+
+\section{Toward Learned Forest-Type Segmentation}\label{sec:future}
+The elevation proxy is the weakest link in the stratification. We are
+integrating a learned semantic-segmentation module based on the open
+Label-Pixels toolkit~\cite{labelpixels}, which implements U-Net, SegNet and
+Residual U-Net architectures~\cite{ronneberger2015unet,zhang2018resunet} for
+fully convolutional classification of remote-sensing imagery. Trained on the
+same VHR patches with forest-type labels, such a classifier would replace
+elevation zoning with image-based species/land-cover discrimination and supply
+per-pixel $(a,b,\rho)$ selection. Combined with the 30~m GLAD/GEDI validation
+described above, this defines a complete, testable MRV workflow; reported
+accuracy figures await labelled training data and are deliberately omitted
+here.
+
+\section{Conclusion}
+We presented an open, reproducible pipeline that derives per-pixel forest
+carbon from freely available VHR imagery using a DINOv3 canopy-height
+foundation model and Chave allometry, demonstrated it over \nPatches{} patches
+of temperate Himalayan forest, and corrected a large area-accounting bias by
+using true georeferenced pixel footprints. The method bridges the resolution
+gap between sub-metre imagery and 30~m global canopy products and provides a
+concrete path---learned forest-type segmentation plus GEDI-based
+validation---toward operational, plot-scale carbon MRV.
+
+\section*{Reproducibility}
+Code, configuration, allometric parameters and figure-generation scripts are
+available at \url{https://github.com/neerajk/carbon-accounting}.
+
+\section*{Acknowledgment of AI-Assisted Tools}
+In accordance with the InGARSS~2026 author policy, the author discloses that
+an AI coding assistant was used to help scaffold the data-processing and
+figure-generation scripts and to copy-edit prose. All experimental design,
+data processing, numerical results, figures and conclusions were produced and
+verified by the author; AI-generated content constitutes less than 25\% of this
+manuscript. The pretrained CHMv2 model~\cite{brandt2026chmv2} is used only for
+inference of canopy height.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

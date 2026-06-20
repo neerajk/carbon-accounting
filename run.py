@@ -82,10 +82,12 @@ def process_patch(
     # Load ESRI patch
     esri_rgb = np.array(Image.open(esri_path).convert("RGB"), dtype=np.uint8)
 
-    # Load DEM
+    # Load DEM (and capture its georeferencing so outputs align with GLAD/GIS)
     import rasterio
     with rasterio.open(dem_path) as src:
         dem = src.read(1).astype(np.float32)
+        b = src.bounds
+        bbox = (b.left, b.bottom, b.right, b.top) if src.crs else None
 
     # Ensure DEM matches ESRI patch size (512×512)
     if dem.shape != (512, 512):
@@ -116,11 +118,11 @@ def process_patch(
     # Save TIFs
     tif_dir = out_dir / "tifs" / patch_name
     tif_dir.mkdir(parents=True, exist_ok=True)
-    save_tif(chm,           tif_dir / "chm.tif")
-    save_tif(dem,           tif_dir / "dem.tif")
-    save_tif(forest_class.astype(np.float32), tif_dir / "forest_class.tif")
-    save_tif(agb,           tif_dir / "agb.tif")
-    save_tif(carbon_density, tif_dir / "carbon_density.tif")
+    save_tif(chm,           tif_dir / "chm.tif",          bbox=bbox)
+    save_tif(dem,           tif_dir / "dem.tif",          bbox=bbox)
+    save_tif(forest_class.astype(np.float32), tif_dir / "forest_class.tif", bbox=bbox)
+    save_tif(agb,           tif_dir / "agb.tif",          bbox=bbox)
+    save_tif(carbon_density, tif_dir / "carbon_density.tif", bbox=bbox)
 
     # Visualization
     viz_dir = out_dir / "visualizations"

@@ -1,0 +1,23 @@
+{
+  "n_patches": 210,
+  "study_area_ha": 1448.582,
+  "mean_pixel_m2": 0.2631,
+  "chm_mean_m": 8.625,
+  "chm_max_m": 50.813,
+  "canopy_cover_pct": 69.57,
+  "agb_mean_mgha": 23.552,
+  "carbon_mean_mgcha": 11.07,
+  "carbon_total_mgc": 16034.013,
+  "carbon_density_landscape_mgcha": 11.069,
+  "elevation_range_m": [
+    1302.8,
+    2190.0
+  ],
+  "class_fraction_mean": {
+    "Non-forest": 0.0,
+    "Sal_Forest": 0.0,
+    "Chir_Pine": 0.4182,
+    "Oak_Banj": 0.5818,
+    "High_Alpine": 0.0
+  }
+}

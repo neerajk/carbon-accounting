@@ -28,3 +28,5 @@ dependencies:
       - tqdm
       - PyYAML
       - requests
+
+      - earthengine-api   # GLAD raster acquisition from GEE (scripts/fetch_glad_gee.py)

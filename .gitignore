@@ -36,3 +36,6 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Analysis — large regenerable binary (CSV + JSON kept as tracked evidence)
+analysis/results/pixel_sample.npz
