@@ -1,0 +1,23 @@
+{
+  "reference": "GEDI L4A AGBD (GEDI04_A_002_MONTHLY)",
+  "n_patches": 210,
+  "aoi_bounds": [
+    78.04962158203125,
+    30.43801807352743,
+    78.0908203125,
+    30.47116502162421
+  ],
+  "metrics": {
+    "n": 1024,
+    "bias": -124.163,
+    "rmse": 164.195,
+    "mae": 126.954,
+    "pearson_r": 0.226,
+    "r2": 0.051,
+    "slope": 0.072,
+    "intercept": 15.826,
+    "mean_gedi": 150.8,
+    "mean_ours": 26.7,
+    "ratio_ours_over_gedi": 0.177
+  }
+}

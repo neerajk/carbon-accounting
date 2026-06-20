@@ -33,6 +33,17 @@ output:
   colormap_chm: "viridis"
   colormap_carbon: "hot_r"
 
+# Validation reference (GLAD GFCH 2019, auto-fetched from GEE per-AOI bbox).
+# Set ee_project to your Earth Engine Cloud project (or export EE_PROJECT). The
+# GLAD raster is fetched on the fly for the current AOI and cached by bbox.
+validation:
+  reference: "glad"
+  ee_project: "skilful-sensor-480715-d2"        # <-- your Earth Engine project id (or env EE_PROJECT)
+  glad_asset: "projects/sat-io/open-datasets/GLAD/GEDI_V27"
+  glad_scale_m: 27.8
+  cache_dir: "data/input/glad"
+
 logging:
   verbose: true
   progress_bar: true
+

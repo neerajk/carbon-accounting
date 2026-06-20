@@ -139,15 +139,26 @@ def visualize_patch(
     return out_path
 
 
-def save_tif(array: np.ndarray, out_path: Path, nodata: float = -9999.0):
-    """Save a float32 array as a single-band GeoTIFF (no CRS, pixel coords)."""
+def save_tif(array: np.ndarray, out_path: Path, nodata: float = -9999.0, bbox=None):
+    """Save a float32 array as a single-band GeoTIFF.
+
+    bbox : (lon_min, lat_min, lon_max, lat_max) in EPSG:4326. If given, the
+    output is georeferenced (CRS + affine transform) so layers align with
+    external rasters (e.g. the GLAD canopy-height grid). If None, the file is
+    written in pixel coordinates as before.
+    """
     out_path = Path(out_path)
     arr = np.where(np.isnan(array), nodata, array).astype(np.float32)
-    with rasterio.open(
-        out_path, "w", driver="GTiff",
-        height=arr.shape[0], width=arr.shape[1],
-        count=1, dtype=rasterio.float32,
-        nodata=nodata,
-    ) as dst:
+    profile = dict(
+        driver="GTiff", height=arr.shape[0], width=arr.shape[1],
+        count=1, dtype=rasterio.float32, nodata=nodata,
+    )
+    if bbox is not None:
+        from rasterio.transform import from_bounds
+        from rasterio.crs import CRS
+        profile["transform"] = from_bounds(bbox[0], bbox[1], bbox[2], bbox[3],
+                                           arr.shape[1], arr.shape[0])
+        profile["crs"] = CRS.from_epsg(4326)
+    with rasterio.open(out_path, "w", **profile) as dst:
         dst.write(arr, 1)
     print(f"[tif] Saved → {out_path}")
